@@ -11,6 +11,7 @@ const nav = [
   { href: "/dashboard/services", label: "Services" },
   { href: "/dashboard/parties", label: "Parties" },
   { href: "/dashboard/bills", label: "Bills" },
+  { href: "/dashboard/quotations", label: "Quotations" },
   { href: "/dashboard/billinfo", label: "Bill Info" },
 ];
 

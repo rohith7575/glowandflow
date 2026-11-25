@@ -33,13 +33,18 @@ model Otp {
 }
 
 model BillInfo {
-  id          String   @id @default(cuid())
-  name        String
-  companyName String?
-  phone       Json
-  address     String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id            String   @id @default(cuid())
+  name          String
+  companyName   String?
+  phone         Json
+  address       String?
+  whatsapp      String?
+  upiId         String?
+  accountHolder String?
+  bankAccount   String?
+  ifsc          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 }
 
 model Service {
@@ -61,8 +66,11 @@ model Party {
 
 model Bill {
   id            String    @id @default(cuid())
+  kind          String    @default("bill")
   invoiceNumber String?   @unique
   data          Json
   createdAt     DateTime?
   updatedAt     DateTime  @updatedAt
+
+  @@index([kind])
 }

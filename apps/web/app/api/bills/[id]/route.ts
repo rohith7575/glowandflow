@@ -24,6 +24,11 @@ function snapshot(bi: any) {
     companyName: bi.companyName ?? null,
     phone: bi.phone ?? [],
     address: bi.address ?? null,
+    whatsapp: bi.whatsapp ?? null,
+    upiId: bi.upiId ?? null,
+    accountHolder: bi.accountHolder ?? null,
+    bankAccount: bi.bankAccount ?? null,
+    ifsc: bi.ifsc ?? null,
   };
 }
 
@@ -61,6 +66,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     }
     const snap = bi ? snapshot(bi) : data.billInfo ?? null;
     if (snap) data.billInfo = snap;
+    if (existing.invoiceNumber && snap?.upiId) {
+      data.payment = { upiId: snap.upiId };
+    } else if (!data.payment && (existing.data as any)?.payment) {
+      data.payment = (existing.data as any).payment;
+    }
 
     const wasFinalised = existing.invoiceNumber !== null;
 

@@ -16,6 +16,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const existing = await prisma.bill.findUnique({ where: { id } });
     if (!existing) return NextResponse.json({ data: null, error: "Not found" }, { status: 404 });
+    if (existing.kind === "quotation") {
+      return NextResponse.json({ data: null, error: "Quotations cannot be finalised" }, { status: 400 });
+    }
 
     // Already finalised with an invoice number: idempotent
     if (existing.invoiceNumber) {
@@ -36,9 +39,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       return NextResponse.json({ data: null, error: "Could not generate a unique invoice number" }, { status: 500 });
     }
 
+    const data = { ...((existing.data as any) || {}) };
+    const bi = data.billInfo?.id
+      ? await prisma.billInfo.findUnique({ where: { id: data.billInfo.id } })
+      : await prisma.billInfo.findFirst({ orderBy: { createdAt: "asc" } });
+    const upiId = bi?.upiId ?? data.billInfo?.upiId ?? null;
+    if (upiId) data.payment = { upiId };
+
     const bill = await prisma.bill.update({
       where: { id },
-      data: { invoiceNumber, createdAt: existing.createdAt ?? new Date() },
+      data: { data: data as any, invoiceNumber, createdAt: existing.createdAt ?? new Date() },
     });
     return NextResponse.json({ data: bill, error: null });
   } catch (err) {

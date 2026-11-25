@@ -8,6 +8,11 @@ const schema = z.object({
   companyName: z.string().optional().nullable(),
   phone: z.array(z.string()).default([]),
   address: z.string().optional().nullable(),
+  whatsapp: z.string().optional().nullable(),
+  upiId: z.string().optional().nullable(),
+  accountHolder: z.string().optional().nullable(),
+  bankAccount: z.string().optional().nullable(),
+  ifsc: z.string().optional().nullable(),
 });
 
 export async function GET(req: Request) {

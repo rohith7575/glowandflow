@@ -9,13 +9,30 @@ type BillInfo = {
   companyName: string | null;
   phone: string[];
   address: string | null;
+  whatsapp: string | null;
+  upiId: string | null;
+  accountHolder: string | null;
+  bankAccount: string | null;
+  ifsc: string | null;
+};
+
+const emptyForm = {
+  name: "",
+  companyName: "",
+  phone: "",
+  address: "",
+  whatsapp: "",
+  upiId: "",
+  accountHolder: "",
+  bankAccount: "",
+  ifsc: "",
 };
 
 export default function BillInfoPage() {
   const [items, setItems] = useState<BillInfo[]>([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<BillInfo | null>(null);
-  const [form, setForm] = useState({ name: "", companyName: "", phone: "", address: "" });
+  const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
@@ -26,11 +43,21 @@ export default function BillInfoPage() {
   useEffect(() => { load(); }, []);
 
   function startCreate() {
-    setEditing(null); setForm({ name: "", companyName: "", phone: "", address: "" }); setError(null); setOpen(true);
+    setEditing(null); setForm(emptyForm); setError(null); setOpen(true);
   }
   function startEdit(b: BillInfo) {
     setEditing(b);
-    setForm({ name: b.name, companyName: b.companyName ?? "", phone: (b.phone || []).join(", "), address: b.address ?? "" });
+    setForm({
+      name: b.name,
+      companyName: b.companyName ?? "",
+      phone: (b.phone || []).join(", "),
+      address: b.address ?? "",
+      whatsapp: b.whatsapp ?? "",
+      upiId: b.upiId ?? "",
+      accountHolder: b.accountHolder ?? "",
+      bankAccount: b.bankAccount ?? "",
+      ifsc: b.ifsc ?? "",
+    });
     setError(null); setOpen(true);
   }
 
@@ -42,6 +69,11 @@ export default function BillInfoPage() {
       companyName: form.companyName || null,
       phone: form.phone.split(",").map((s) => s.trim()).filter(Boolean),
       address: form.address || null,
+      whatsapp: form.whatsapp || null,
+      upiId: form.upiId || null,
+      accountHolder: form.accountHolder || null,
+      bankAccount: form.bankAccount || null,
+      ifsc: form.ifsc || null,
     };
     const url = editing ? `/api/billinfo/${editing.id}` : "/api/billinfo";
     const method = editing ? "PUT" : "POST";
@@ -69,26 +101,39 @@ export default function BillInfoPage() {
         </button>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#12151c] shadow-sm">
+      <div className="overflow-x-auto rounded-2xl border border-white/10 bg-[#12151c] shadow-sm">
         <table className="w-full text-sm">
           <thead className="bg-white/5 text-left text-xs font-medium uppercase tracking-wider text-gray-400">
             <tr>
               <th className="px-6 py-3">Name</th>
               <th className="px-6 py-3">Company</th>
               <th className="px-6 py-3">Phone</th>
+              <th className="px-6 py-3">WhatsApp</th>
+              <th className="px-6 py-3">UPI</th>
+              <th className="px-6 py-3">Bank</th>
               <th className="px-6 py-3">Address</th>
               <th className="px-6 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {items.length === 0 && (
-              <tr><td colSpan={5} className="px-6 py-10 text-center text-gray-400">No bill info yet.</td></tr>
+              <tr><td colSpan={8} className="px-6 py-10 text-center text-gray-400">No bill info yet.</td></tr>
             )}
             {items.map((b) => (
               <tr key={b.id} className="transition hover:bg-white/5">
                 <td className="px-6 py-4 font-medium text-white">{b.name}</td>
                 <td className="px-6 py-4 text-gray-400">{b.companyName || "—"}</td>
                 <td className="px-6 py-4 text-gray-400">{(b.phone || []).join(", ") || "—"}</td>
+                <td className="px-6 py-4 text-gray-400">{b.whatsapp || "—"}</td>
+                <td className="px-6 py-4 text-gray-400">{b.upiId || "—"}</td>
+                <td className="px-6 py-4 text-gray-400">
+                  {b.bankAccount || b.ifsc ? (
+                    <span>
+                      {b.bankAccount || "—"}
+                      {b.ifsc ? <span className="block text-xs text-gray-500">IFSC {b.ifsc}</span> : null}
+                    </span>
+                  ) : "—"}
+                </td>
                 <td className="px-6 py-4 text-gray-400">{b.address || "—"}</td>
                 <td className="px-6 py-4 text-right">
                   <button onClick={() => startEdit(b)} className="mr-3 text-sm text-gray-400 hover:text-white">Edit</button>
@@ -115,9 +160,35 @@ export default function BillInfoPage() {
             <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={inputCls} />
           </label>
           <label className="block">
+            <span className="mb-1 block text-xs font-medium text-gray-400">WhatsApp number</span>
+            <input value={form.whatsapp} onChange={(e) => setForm({ ...form, whatsapp: e.target.value })} className={inputCls} />
+          </label>
+          <label className="block">
             <span className="mb-1 block text-xs font-medium text-gray-400">Address</span>
             <textarea value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={inputCls} rows={3} />
           </label>
+
+          <div className="border-t border-white/10 pt-4">
+            <p className="mb-3 text-xs font-medium uppercase tracking-wider text-gray-400">Payment</p>
+            <div className="space-y-4">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-gray-400">UPI ID (for payment QR)</span>
+                <input value={form.upiId} onChange={(e) => setForm({ ...form, upiId: e.target.value })} placeholder="name@bank" className={inputCls} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-gray-400">Account holder name</span>
+                <input value={form.accountHolder} onChange={(e) => setForm({ ...form, accountHolder: e.target.value })} className={inputCls} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-gray-400">Bank account number</span>
+                <input value={form.bankAccount} onChange={(e) => setForm({ ...form, bankAccount: e.target.value })} className={inputCls} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-gray-400">IFSC code</span>
+                <input value={form.ifsc} onChange={(e) => setForm({ ...form, ifsc: e.target.value })} className={inputCls} />
+              </label>
+            </div>
+          </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
           <button type="submit" className="w-full rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-medium text-black transition hover:bg-amber-300">
             {editing ? "Save changes" : "Create"}

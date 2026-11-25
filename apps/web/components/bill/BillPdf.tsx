@@ -1,4 +1,4 @@
-import { Document, Page, View, Text, StyleSheet } from "@react-pdf/renderer";
+import { Document, Page, View, Text, Image, Link, StyleSheet } from "@react-pdf/renderer";
 
 const styles = StyleSheet.create({
   page: { padding: 40, fontSize: 10, fontFamily: "Helvetica", color: "#111827" },
@@ -21,21 +21,49 @@ const styles = StyleSheet.create({
   totalLabel: { fontSize: 11, fontWeight: "bold", color: "#0a0c10" },
   totalValue: { fontSize: 11, fontWeight: "bold", color: "#0a0c10" },
   footer: { marginTop: 24, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#e5e7eb" },
+  payRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginTop: 20, paddingTop: 12, borderTopWidth: 1, borderTopColor: "#e5e7eb" },
+  payTitle: { fontSize: 8, fontWeight: "bold", color: "#9ca3af", letterSpacing: 1.2, marginBottom: 5 },
+  bankLine: { fontSize: 9, color: "#374151", marginTop: 2 },
+  qrBox: { alignItems: "center", width: 130 },
+  qr: { width: 96, height: 96 },
+  qrCaption: { fontSize: 9, fontWeight: "bold", color: "#0a0c10", marginTop: 4 },
+  qrUpi: { fontSize: 8, color: "#6b7280", marginTop: 1 },
   signatureRow: { marginTop: 30, flexDirection: "row", justifyContent: "flex-end" },
   sigLine: { width: 140, borderBottomWidth: 1, borderBottomColor: "#9ca3af", marginBottom: 4, marginRight: 8 },
   draftBadge: { fontSize: 9, fontWeight: "bold", color: "#b45309", marginTop: 4, textAlign: "right" },
 });
 
-export default function BillPdf({ bill, company }: { bill: any; company: any }) {
+export default function BillPdf({
+  bill,
+  company,
+  qrDataUrl,
+  upiLink,
+  docType = "invoice",
+}: {
+  bill: any;
+  company: any;
+  qrDataUrl?: string | null;
+  upiLink?: string | null;
+  docType?: "invoice" | "quotation";
+}) {
   const data = bill?.data || {};
   const items: any[] = Array.isArray(data.items) ? data.items : [];
   const total = data.total ?? items.reduce((s: number, i: any) => s + (i.rate || 0) * (i.qty || 0), 0);
   const party = data.party;
-  const date = bill?.invoiceNumber && bill?.createdAt
-    ? new Date(bill.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
-    : "Draft";
-  const invNo = bill?.invoiceNumber || "DRAFT";
-  const isDraft = !bill?.invoiceNumber;
+  const upiId = data.payment?.upiId || company?.upiId || null;
+  const hasBank = Boolean(company?.accountHolder || company?.bankAccount || company?.ifsc);
+  const isQuotation = docType === "quotation";
+  const date = isQuotation
+    ? bill?.createdAt
+      ? new Date(bill.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+      : "—"
+    : bill?.invoiceNumber && bill?.createdAt
+      ? new Date(bill.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+      : "Draft";
+  const invNo = isQuotation
+    ? `Q-${String(bill?.id ?? "").slice(-6).toUpperCase()}`
+    : bill?.invoiceNumber || "DRAFT";
+  const isDraft = !isQuotation && !bill?.invoiceNumber;
 
   return (
     <Document>
@@ -43,13 +71,15 @@ export default function BillPdf({ bill, company }: { bill: any; company: any }) 
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.company}>{company?.companyName || company?.name || "Glow & Flow"}</Text>
+            {company?.companyName && company?.name ? <Text style={styles.muted}>{company.name}</Text> : null}
             {company?.address ? <Text style={styles.muted}>{company.address}</Text> : null}
+            {company?.whatsapp ? <Text style={styles.muted}>WhatsApp: {company.whatsapp}</Text> : null}
             {Array.isArray(company?.phone) && company.phone.length > 0 ? (
-              <Text style={styles.muted}>{company.phone.join("   •   ")}</Text>
+              <Text style={styles.muted}>Phone: {company.phone.join(", ")}</Text>
             ) : null}
           </View>
           <View style={{ alignItems: "flex-end" }}>
-            <Text style={styles.invoiceTitle}>INVOICE</Text>
+            <Text style={styles.invoiceTitle}>{isQuotation ? "QUOTATION" : "INVOICE"}</Text>
             <Text style={styles.meta}>{invNo}</Text>
             <Text style={styles.meta}>Date: {date}</Text>
             {isDraft ? <Text style={styles.draftBadge}>DRAFT</Text> : null}
@@ -59,7 +89,7 @@ export default function BillPdf({ bill, company }: { bill: any; company: any }) 
         <View style={styles.accentLine} />
 
         <View style={styles.billTo}>
-          <Text style={styles.label}>BILL TO</Text>
+          {!isQuotation ? <Text style={styles.label}>BILL TO</Text> : null}
           <Text style={styles.partyName}>{party?.name || "—"}</Text>
           {party?.phone ? <Text style={styles.muted}>{party.phone}</Text> : null}
         </View>
@@ -88,6 +118,34 @@ export default function BillPdf({ bill, company }: { bill: any; company: any }) 
             <Text style={[styles.totalValue, { width: "24%", textAlign: "right" }]}>{total}</Text>
           </View>
         </View>
+
+        {!isQuotation && (hasBank || qrDataUrl) && (
+          <View style={styles.payRow}>
+            <View style={{ flex: 1, paddingRight: 16 }}>
+              {hasBank ? (
+                <>
+                  <Text style={styles.payTitle}>BANK DETAILS</Text>
+                  {company?.accountHolder ? <Text style={styles.bankLine}>Account holder: {company.accountHolder}</Text> : null}
+                  {company?.bankAccount ? <Text style={styles.bankLine}>Account number: {company.bankAccount}</Text> : null}
+                  {company?.ifsc ? <Text style={styles.bankLine}>IFSC: {company.ifsc}</Text> : null}
+                </>
+              ) : null}
+            </View>
+            {qrDataUrl ? (
+              <View style={styles.qrBox}>
+                {upiLink ? (
+                  <Link src={upiLink}>
+                    <Image src={qrDataUrl} style={styles.qr} />
+                  </Link>
+                ) : (
+                  <Image src={qrDataUrl} style={styles.qr} />
+                )}
+                <Text style={styles.qrCaption}>Scan and pay</Text>
+                {upiId ? <Text style={styles.qrUpi}>{upiId}</Text> : null}
+              </View>
+            ) : null}
+          </View>
+        )}
 
         <View style={styles.footer}>
           <Text style={styles.muted}>Thank you for your business.</Text>
