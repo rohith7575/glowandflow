@@ -2,13 +2,12 @@ import { NextResponse } from "next/server";
 import { prisma } from "@glow/database";
 import { z } from "zod";
 import { getCurrentUser } from "../../../../lib/session";
-
-const units = ["number", "piece", "set", "feet", "meter"] as const;
+import { UNITS } from "../../../../lib/units";
 
 const schema = z.object({
   name: z.string().min(1).optional(),
   rate: z.number().nonnegative().optional(),
-  unit: z.enum(units).optional(),
+  unit: z.enum(UNITS).optional(),
 });
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {

@@ -14,6 +14,7 @@ type BillInfo = {
   accountHolder: string | null;
   bankAccount: string | null;
   ifsc: string | null;
+  signature: string | null;
 };
 
 const emptyForm = {
@@ -26,6 +27,7 @@ const emptyForm = {
   accountHolder: "",
   bankAccount: "",
   ifsc: "",
+  signature: "",
 };
 
 export default function BillInfoPage() {
@@ -57,8 +59,24 @@ export default function BillInfoPage() {
       accountHolder: b.accountHolder ?? "",
       bankAccount: b.bankAccount ?? "",
       ifsc: b.ifsc ?? "",
+      signature: b.signature ?? "",
     });
     setError(null); setOpen(true);
+  }
+
+  async function onSignatureFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) { setError("Signature must be an image."); return; }
+    if (file.size > 5 * 1024 * 1024) { setError("Signature image must be under 5 MB."); return; }
+    try {
+      const dataUrl = await resizeImage(file, 600);
+      setForm((f) => ({ ...f, signature: dataUrl }));
+      setError(null);
+    } catch {
+      setError("Could not read that image.");
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -74,6 +92,7 @@ export default function BillInfoPage() {
       accountHolder: form.accountHolder || null,
       bankAccount: form.bankAccount || null,
       ifsc: form.ifsc || null,
+      signature: form.signature || null,
     };
     const url = editing ? `/api/billinfo/${editing.id}` : "/api/billinfo";
     const method = editing ? "PUT" : "POST";
@@ -189,6 +208,31 @@ export default function BillInfoPage() {
               </label>
             </div>
           </div>
+
+          <div className="border-t border-white/10 pt-4">
+            <p className="mb-3 text-xs font-medium uppercase tracking-wider text-gray-400">Authorized signature</p>
+            {form.signature ? (
+              <div className="mb-3 flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={form.signature} alt="Signature" className="h-16 rounded bg-white object-contain p-1" />
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, signature: "" })}
+                  className="text-sm text-red-600 hover:text-red-700"
+                >
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <p className="mb-3 text-xs text-gray-500">No signature uploaded.</p>
+            )}
+            <input
+              type="file"
+              accept="image/*"
+              onChange={onSignatureFile}
+              className="block w-full text-xs text-gray-400 file:mr-3 file:rounded-md file:border-0 file:bg-white/10 file:px-3 file:py-1.5 file:text-xs file:text-white hover:file:bg-white/20"
+            />
+          </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
           <button type="submit" className="w-full rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-medium text-black transition hover:bg-amber-300">
             {editing ? "Save changes" : "Create"}
@@ -201,3 +245,18 @@ export default function BillInfoPage() {
 
 const inputCls =
   "w-full rounded-lg border border-white/15 bg-[#12151c] px-3 py-2 text-sm outline-none transition focus:border-gray-900 focus:ring-1 focus:ring-gray-900";
+
+async function resizeImage(file: File, maxWidth: number): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxWidth / bitmap.width);
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas unavailable");
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close?.();
+  return canvas.toDataURL("image/png");
+}

@@ -30,6 +30,11 @@ const styles = StyleSheet.create({
   qrUpi: { fontSize: 8, color: "#6b7280", marginTop: 1 },
   signatureRow: { marginTop: 30, flexDirection: "row", justifyContent: "flex-end" },
   sigLine: { width: 140, borderBottomWidth: 1, borderBottomColor: "#9ca3af", marginBottom: 4, marginRight: 8 },
+  groupTitle: { fontSize: 8.5, fontWeight: "bold", color: "#6b7280", textTransform: "uppercase", letterSpacing: 1, marginTop: 10, marginBottom: 4 },
+  signatureBlock: { marginTop: 26, alignItems: "flex-end" },
+  signatureImg: { width: 130, height: 50, objectFit: "contain" },
+  signatureLine: { width: 140, borderTopWidth: 1, borderTopColor: "#9ca3af", marginTop: 2 },
+  signatureCaption: { fontSize: 8, color: "#6b7280", marginTop: 3 },
   draftBadge: { fontSize: 9, fontWeight: "bold", color: "#b45309", marginTop: 4, textAlign: "right" },
 });
 
@@ -48,11 +53,25 @@ export default function BillPdf({
 }) {
   const data = bill?.data || {};
   const items: any[] = Array.isArray(data.items) ? data.items : [];
-  const total = data.total ?? items.reduce((s: number, i: any) => s + (i.rate || 0) * (i.qty || 0), 0);
+  const total = data.total ?? items.reduce((s: number, i: any) => s + (i.rate || 0) * (i.qty ?? 1), 0);
   const party = data.party;
   const upiId = data.payment?.upiId || company?.upiId || null;
   const hasBank = Boolean(company?.accountHolder || company?.bankAccount || company?.ifsc);
   const isQuotation = docType === "quotation";
+  const showBank = !isQuotation && data.options?.bank !== false;
+  const showUpiQr = !isQuotation && data.options?.upiQr !== false;
+  const signature = company?.signature || null;
+
+  let rowNo = 0;
+  const groups = [
+    { title: "Products", rows: items.filter((it) => it.kind === "product") },
+    { title: "Services", rows: items.filter((it) => it.kind !== "product") },
+  ]
+    .filter((g) => g.rows.length > 0)
+    .map((g) => ({
+      title: g.title,
+      rows: g.rows.map((it) => ({ it, no: ++rowNo })),
+    }));
   const date = isQuotation
     ? bill?.createdAt
       ? new Date(bill.createdAt).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
@@ -95,22 +114,27 @@ export default function BillPdf({
         </View>
 
         <View style={styles.table}>
-          <View style={styles.tableHeader}>
-            <Text style={[styles.th, { width: "6%" }]}>#</Text>
-            <Text style={[styles.th, { width: "38%" }]}>Service</Text>
-            <Text style={[styles.th, { width: "12%", textAlign: "center" }]}>Unit</Text>
-            <Text style={[styles.th, { width: "10%", textAlign: "center" }]}>Qty</Text>
-            <Text style={[styles.th, { width: "16%", textAlign: "right" }]}>Rate</Text>
-            <Text style={[styles.th, { width: "18%", textAlign: "right" }]}>Amount</Text>
-          </View>
-          {items.map((it: any, idx: number) => (
-            <View key={idx} style={idx % 2 === 0 ? styles.row : styles.rowAlt}>
-              <Text style={[styles.td, { width: "6%" }]}>{idx + 1}</Text>
-              <Text style={[styles.td, { width: "38%" }]}>{it.name || "—"}</Text>
-              <Text style={[styles.td, { width: "12%", textAlign: "center", textTransform: "capitalize" }]}>{it.unit || "piece"}</Text>
-              <Text style={[styles.td, { width: "10%", textAlign: "center" }]}>{it.qty}</Text>
-              <Text style={[styles.td, { width: "16%", textAlign: "right" }]}>{it.rate}</Text>
-              <Text style={[styles.td, { width: "18%", textAlign: "right" }]}>{(it.rate || 0) * (it.qty || 0)}</Text>
+          {groups.map((group) => (
+            <View key={group.title}>
+              <Text style={styles.groupTitle}>{group.title}</Text>
+              <View style={styles.tableHeader}>
+                <Text style={[styles.th, { width: "6%" }]}>#</Text>
+                <Text style={[styles.th, { width: "38%" }]}>Item</Text>
+                <Text style={[styles.th, { width: "12%", textAlign: "center" }]}>Unit</Text>
+                <Text style={[styles.th, { width: "10%", textAlign: "center" }]}>Qty</Text>
+                <Text style={[styles.th, { width: "16%", textAlign: "right" }]}>Rate</Text>
+                <Text style={[styles.th, { width: "18%", textAlign: "right" }]}>Amount</Text>
+              </View>
+              {group.rows.map(({ it, no }, idx) => (
+                <View key={no} style={idx % 2 === 0 ? styles.row : styles.rowAlt}>
+                  <Text style={[styles.td, { width: "6%" }]}>{no}</Text>
+                  <Text style={[styles.td, { width: "38%" }]}>{it.name || "—"}</Text>
+                  <Text style={[styles.td, { width: "12%", textAlign: "center", textTransform: "capitalize" }]}>{it.unit || "piece"}</Text>
+                  <Text style={[styles.td, { width: "10%", textAlign: "center" }]}>{it.qty ?? "—"}</Text>
+                  <Text style={[styles.td, { width: "16%", textAlign: "right" }]}>{it.rate}</Text>
+                  <Text style={[styles.td, { width: "18%", textAlign: "right" }]}>{(it.rate || 0) * (it.qty ?? 1)}</Text>
+                </View>
+              ))}
             </View>
           ))}
           <View style={styles.totalRow}>
@@ -119,10 +143,10 @@ export default function BillPdf({
           </View>
         </View>
 
-        {!isQuotation && (hasBank || qrDataUrl) && (
+        {((showBank && hasBank) || (showUpiQr && qrDataUrl)) && (
           <View style={styles.payRow}>
             <View style={{ flex: 1, paddingRight: 16 }}>
-              {hasBank ? (
+              {showBank && hasBank ? (
                 <>
                   <Text style={styles.payTitle}>BANK DETAILS</Text>
                   {company?.accountHolder ? <Text style={styles.bankLine}>Account holder: {company.accountHolder}</Text> : null}
@@ -131,7 +155,7 @@ export default function BillPdf({
                 </>
               ) : null}
             </View>
-            {qrDataUrl ? (
+            {showUpiQr && qrDataUrl ? (
               <View style={styles.qrBox}>
                 {upiLink ? (
                   <Link src={upiLink}>
@@ -146,6 +170,14 @@ export default function BillPdf({
             ) : null}
           </View>
         )}
+
+        {signature ? (
+          <View style={styles.signatureBlock}>
+            <Image src={signature} style={styles.signatureImg} />
+            <View style={styles.signatureLine} />
+            <Text style={styles.signatureCaption}>Authorized signature</Text>
+          </View>
+        ) : null}
 
         <View style={styles.footer}>
           <Text style={styles.muted}>Thank you for your business.</Text>

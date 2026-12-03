@@ -5,7 +5,7 @@ import Modal from "../Modal";
 import SearchSelect from "../SearchSelect";
 
 type Party = { id: string; name: string; phone: string | null };
-type Service = { id: string; name: string; rate: number; unit: string };
+type CatalogItem = { id: string; name: string; rate: number; unit: string };
 type BillInfo = {
   id: string;
   name: string;
@@ -18,14 +18,29 @@ type BillInfo = {
   bankAccount: string | null;
   ifsc: string | null;
 };
-type LineItem = { serviceId: string; name: string; rate: number; qty: number; unit: string };
+type ItemKind = "service" | "product";
+type LineItem = {
+  serviceId?: string;
+  productId?: string;
+  kind?: ItemKind;
+  name: string;
+  rate: number;
+  qty: number | null;
+  unit: string;
+};
+type BillOptions = { bank?: boolean; upiQr?: boolean };
 type BillData = {
   party?: { id: string; name: string; phone: string | null };
   billInfo?: BillInfo | null;
   items: LineItem[];
   total: number;
+  options?: BillOptions;
 };
 type Bill = { id: string; kind?: string; invoiceNumber: string | null; data: BillData; createdAt: string | null; updatedAt: string };
+
+function amountOf(it: LineItem) {
+  return (it.rate || 0) * (it.qty ?? 1);
+}
 
 export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
   const isQuotation = kind === "quotation";
@@ -34,7 +49,8 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
 
   const [bills, setBills] = useState<Bill[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
-  const [services, setServices] = useState<Service[]>([]);
+  const [services, setServices] = useState<CatalogItem[]>([]);
+  const [products, setProducts] = useState<CatalogItem[]>([]);
   const [billInfos, setBillInfos] = useState<BillInfo[]>([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Bill | null>(null);
@@ -42,11 +58,16 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
   const [billInfoId, setBillInfoId] = useState("");
   const [items, setItems] = useState<LineItem[]>([]);
   const [pickService, setPickService] = useState("");
-  const [qty, setQty] = useState("1");
+  const [serviceQty, setServiceQty] = useState("1");
+  const [pickProduct, setPickProduct] = useState("");
+  const [productQty, setProductQty] = useState("1");
   const [customName, setCustomName] = useState("");
+  const [customKind, setCustomKind] = useState<ItemKind>("service");
   const [customUnit, setCustomUnit] = useState("piece");
   const [customRate, setCustomRate] = useState("");
-  const [customQty, setCustomQty] = useState("1");
+  const [customQty, setCustomQty] = useState("");
+  const [showBank, setShowBank] = useState(true);
+  const [showUpiQr, setShowUpiQr] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
@@ -56,6 +77,10 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
 
   // Preview state
   const [previewBill, setPreviewBill] = useState<Bill | null>(null);
+
+  // Delete confirmation state
+  const [deleteTarget, setDeleteTarget] = useState<Bill | null>(null);
+  const [deleteText, setDeleteText] = useState("");
 
   function refOf(b: Bill) {
     return isQuotation ? `Q-${b.id.slice(-6).toUpperCase()}` : b.invoiceNumber || "";
@@ -84,28 +109,38 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
   });
 
   async function load() {
-    const [br, pr, sr, bir] = await Promise.all([
+    const [br, pr, sr, dr, bir] = await Promise.all([
       fetch(`/api/bills?kind=${kind}`),
       fetch("/api/parties"),
       fetch("/api/services"),
+      fetch("/api/products"),
       fetch("/api/billinfo"),
     ]);
-    const [bj, pj, sj, bij] = await Promise.all([br.json(), pr.json(), sr.json(), bir.json()]);
+    const [bj, pj, sj, dj, bij] = await Promise.all([br.json(), pr.json(), sr.json(), dr.json(), bir.json()]);
     setBills(bj.data ?? []);
     setParties(pj.data ?? []);
     setServices(sj.data ?? []);
+    setProducts(dj.data ?? []);
     setBillInfos(bij.data ?? []);
   }
   useEffect(() => { load(); }, []);
+
+  function resetItemForm() {
+    setPickService(services[0]?.id ?? "");
+    setServiceQty("1");
+    setPickProduct(products[0]?.id ?? "");
+    setProductQty("1");
+    setCustomName(""); setCustomKind("service"); setCustomUnit("piece"); setCustomRate(""); setCustomQty("");
+  }
 
   function startCreate() {
     setEditing(null);
     setPartyId(parties[0]?.id ?? "");
     setBillInfoId(billInfos[0]?.id ?? "");
     setItems([]);
-    setPickService(services[0]?.id ?? "");
-    setQty("1");
-    setCustomName(""); setCustomUnit("piece"); setCustomRate(""); setCustomQty("1");
+    resetItemForm();
+    setShowBank(true);
+    setShowUpiQr(true);
     setError(null);
     setOpen(true);
   }
@@ -117,18 +152,25 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
     const bi = billInfos.find((x) => x.id === b.data.billInfo?.id);
     setBillInfoId(bi?.id ?? billInfos[0]?.id ?? "");
     setItems(b.data.items ?? []);
-    setPickService(services[0]?.id ?? "");
-    setQty("1");
-    setCustomName(""); setCustomUnit("piece"); setCustomRate(""); setCustomQty("1");
+    resetItemForm();
+    setShowBank(b.data.options?.bank !== false);
+    setShowUpiQr(b.data.options?.upiQr !== false);
     setError(null);
     setOpen(true);
   }
 
-  function addItem() {
+  function addServiceItem() {
     const s = services.find((x) => x.id === pickService);
     if (!s) return;
-    const q = Number(qty) || 1;
-    setItems([...items, { serviceId: s.id, name: s.name, rate: s.rate, qty: q, unit: s.unit || "piece" }]);
+    const q = Number(serviceQty) || 1;
+    setItems([...items, { serviceId: s.id, kind: "service", name: s.name, rate: s.rate, qty: q, unit: s.unit || "piece" }]);
+  }
+
+  function addProductItem() {
+    const p = products.find((x) => x.id === pickProduct);
+    if (!p) return;
+    const q = Number(productQty) || 1;
+    setItems([...items, { productId: p.id, kind: "product", name: p.name, rate: p.rate, qty: q, unit: p.unit || "piece" }]);
   }
 
   function removeItem(idx: number) {
@@ -138,21 +180,25 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
   function addCustomItem() {
     const name = customName.trim();
     const rate = Number(customRate);
-    const q = Number(customQty) || 1;
     if (!name) { setError("Enter a name for the one-off item."); return; }
     if (!Number.isFinite(rate) || rate < 0) { setError("Enter a valid amount for the one-off item."); return; }
-    setItems([...items, { serviceId: "", name, rate, qty: q, unit: customUnit.trim() || "piece" }]);
-    setCustomName(""); setCustomUnit("piece"); setCustomRate(""); setCustomQty("1");
+    const qty = customQty.trim() === "" ? null : Number(customQty);
+    if (qty !== null && (!Number.isFinite(qty) || qty < 0)) { setError("Enter a valid quantity."); return; }
+    setItems([
+      ...items,
+      { kind: customKind, name, rate, qty, unit: customUnit.trim() || "piece" },
+    ]);
+    setCustomName(""); setCustomRate(""); setCustomQty("");
     setError(null);
   }
 
-  const total = items.reduce((sum, it) => sum + it.rate * it.qty, 0);
+  const total = items.reduce((sum, it) => sum + amountOf(it), 0);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     if (items.length === 0) {
-      setError("Add at least one service item.");
+      setError("Add at least one item.");
       return;
     }
     const party = parties.find((p) => p.id === partyId);
@@ -162,6 +208,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
         party: party ? { id: party.id, name: party.name, phone: party.phone } : null,
         items,
         total,
+        options: { bank: showBank, upiQr: showUpiQr },
       },
       billInfoId: billInfoId || null,
     };
@@ -173,9 +220,16 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
     setOpen(false); load();
   }
 
-  async function remove(id: string) {
-    if (!confirm(`Delete this ${docLabel}?`)) return;
-    await fetch(`/api/bills/${id}`, { method: "DELETE" });
+  function askDelete(b: Bill) {
+    setDeleteTarget(b);
+    setDeleteText("");
+  }
+
+  async function confirmDelete() {
+    if (!deleteTarget || deleteText.trim().toLowerCase() !== "confirm") return;
+    await fetch(`/api/bills/${deleteTarget.id}`, { method: "DELETE" });
+    setDeleteTarget(null);
+    setDeleteText("");
     load();
   }
 
@@ -198,8 +252,8 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
           <h1 className="text-3xl font-semibold tracking-tight text-white">{docLabelPlural}</h1>
           <p className="mt-1 text-sm text-gray-400">
             {isQuotation
-              ? "Create quotations with a party and multiple services."
-              : "Create bills with a party and multiple services."}
+              ? "Create quotations with a party, products and services."
+              : "Create bills with a party, products and services."}
           </p>
         </div>
         <button onClick={startCreate} className="whitespace-nowrap rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-medium text-black transition hover:bg-amber-300">
@@ -277,7 +331,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
                         Finalise
                       </button>
                     )}
-                    <button onClick={() => remove(b.id)} className="text-sm text-red-600 hover:text-red-700">Delete</button>
+                    <button onClick={() => askDelete(b)} className="text-sm text-red-600 hover:text-red-700">Delete</button>
                   </div>
                 </td>
               </tr>
@@ -311,6 +365,38 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
           )}
 
           <div className="rounded-lg border border-white/10 p-3">
+            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-gray-400">Add product item</p>
+            <div className="flex gap-2">
+              <SearchSelect
+                className="min-w-0 flex-1"
+                options={products.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  sublabel: `${p.rate} / ${p.unit || "piece"}`,
+                }))}
+                value={pickProduct}
+                onChange={setPickProduct}
+                placeholder="Search product..."
+              />
+              <input
+                type="number"
+                min="1"
+                value={productQty}
+                onChange={(e) => setProductQty(e.target.value)}
+                className="w-16 shrink-0 rounded-lg border border-white/15 bg-[#12151c] px-2 py-2 text-sm text-white outline-none transition focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/40"
+              />
+              <button
+                type="button"
+                onClick={addProductItem}
+                disabled={products.length === 0}
+                className="shrink-0 rounded-lg bg-white px-3 text-sm font-medium text-black transition hover:bg-amber-400 disabled:opacity-40"
+              >
+                Add
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-white/10 p-3">
             <p className="mb-2 text-xs font-medium uppercase tracking-wider text-gray-400">Add service item</p>
             <div className="flex gap-2">
               <SearchSelect
@@ -327,28 +413,40 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
               <input
                 type="number"
                 min="1"
-                value={qty}
-                onChange={(e) => setQty(e.target.value)}
+                value={serviceQty}
+                onChange={(e) => setServiceQty(e.target.value)}
                 className="w-16 shrink-0 rounded-lg border border-white/15 bg-[#12151c] px-2 py-2 text-sm text-white outline-none transition focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/40"
               />
               <button
                 type="button"
-                onClick={addItem}
-                className="shrink-0 rounded-lg bg-white px-3 text-sm font-medium text-black transition hover:bg-amber-400"
+                onClick={addServiceItem}
+                disabled={services.length === 0}
+                className="shrink-0 rounded-lg bg-white px-3 text-sm font-medium text-black transition hover:bg-amber-400 disabled:opacity-40"
               >
                 Add
               </button>
             </div>
+          </div>
 
-            <div className="my-3 border-t border-white/10" />
-            <p className="mb-2 text-[11px] text-gray-500">Or add a one-off item (this {docLabel} only)</p>
+          <div className="rounded-lg border border-white/10 p-3">
+            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-gray-400">One-off item</p>
             <div className="space-y-2">
-              <input
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                placeholder="Service name"
-                className={inputCls}
-              />
+              <div className="grid grid-cols-[1fr_7rem] gap-2">
+                <input
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  placeholder="Name"
+                  className={`${inputCls} min-w-0`}
+                />
+                <select
+                  value={customKind}
+                  onChange={(e) => setCustomKind(e.target.value as ItemKind)}
+                  className={`${inputCls} min-w-0`}
+                >
+                  <option value="service">Service</option>
+                  <option value="product">Product</option>
+                </select>
+              </div>
               <div className="grid grid-cols-[1fr_1fr_4.5rem_auto] gap-2">
                 <input
                   value={customUnit}
@@ -367,7 +465,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
                 />
                 <input
                   type="number"
-                  min="1"
+                  min="0"
                   step="any"
                   value={customQty}
                   onChange={(e) => setCustomQty(e.target.value)}
@@ -382,15 +480,32 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
                   Add
                 </button>
               </div>
+              <p className="text-[11px] text-gray-500">Leave qty empty to show “—”. This item stays on this {docLabel} only.</p>
             </div>
           </div>
+
+          {!isQuotation && (
+            <div className="rounded-lg border border-white/10 p-3">
+              <p className="mb-2 text-xs font-medium uppercase tracking-wider text-gray-400">Show on PDF</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-gray-300">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={showBank} onChange={(e) => setShowBank(e.target.checked)} className="accent-amber-400" />
+                  Bank details
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={showUpiQr} onChange={(e) => setShowUpiQr(e.target.checked)} className="accent-amber-400" />
+                  UPI QR
+                </label>
+              </div>
+            </div>
+          )}
 
           {items.length > 0 && (
             <div className="overflow-hidden rounded-lg border border-white/10">
               <table className="w-full text-sm">
                 <thead className="bg-white/5 text-xs uppercase text-gray-400">
                   <tr>
-                    <th className="px-3 py-2 text-left">Service</th>
+                    <th className="px-3 py-2 text-left">Item</th>
                     <th className="px-3 py-2 text-right">Rate</th>
                     <th className="px-3 py-2 text-right">Qty</th>
                     <th className="px-3 py-2 text-left">Unit</th>
@@ -401,11 +516,16 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
                 <tbody className="divide-y divide-white/5">
                   {items.map((it, idx) => (
                     <tr key={idx}>
-                      <td className="px-3 py-2">{it.name}</td>
+                      <td className="px-3 py-2">
+                        <span>{it.name}</span>
+                        <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-gray-400">
+                          {it.kind === "product" ? "Product" : "Service"}
+                        </span>
+                      </td>
                       <td className="px-3 py-2 text-right">{it.rate}</td>
-                      <td className="px-3 py-2 text-right">{it.qty}</td>
+                      <td className="px-3 py-2 text-right">{it.qty ?? "—"}</td>
                       <td className="px-3 py-2 capitalize text-gray-400">{it.unit || "piece"}</td>
-                      <td className="px-3 py-2 text-right">{it.rate * it.qty}</td>
+                      <td className="px-3 py-2 text-right">{amountOf(it)}</td>
                       <td className="px-3 py-2 text-right">
                         <button type="button" onClick={() => removeItem(idx)} className="text-red-600">✕</button>
                       </td>
@@ -426,6 +546,42 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
             {editing ? "Save changes" : `Create ${docLabel}`}
           </button>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => { setDeleteTarget(null); setDeleteText(""); }}
+        title={`Delete ${docLabel}`}
+      >
+        <p className="text-sm text-gray-300">
+          This permanently deletes the {docLabel} for{" "}
+          <span className="font-medium text-white">{deleteTarget?.data.party?.name || "—"}</span>. Type{" "}
+          <span className="font-mono font-semibold text-white">confirm</span> to continue.
+        </p>
+        <input
+          value={deleteText}
+          onChange={(e) => setDeleteText(e.target.value)}
+          placeholder="confirm"
+          className={`${inputCls} mt-3`}
+          autoFocus
+        />
+        <div className="mt-4 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => { setDeleteTarget(null); setDeleteText(""); }}
+            className="rounded-lg border border-white/10 px-4 py-2 text-sm font-medium text-gray-400 transition hover:bg-white/10 hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={confirmDelete}
+            disabled={deleteText.trim().toLowerCase() !== "confirm"}
+            className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Delete
+          </button>
+        </div>
       </Modal>
 
       {/* Preview modal */}

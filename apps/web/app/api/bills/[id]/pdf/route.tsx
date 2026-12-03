@@ -25,7 +25,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   let upiLink: string | null = null;
   const isQuotation = bill.kind === "quotation";
   const upiId: string | null = data.payment?.upiId || company?.upiId || null;
-  if (!isQuotation && bill.invoiceNumber && upiId) {
+  if (!isQuotation && data.options?.upiQr !== false && bill.invoiceNumber && upiId) {
     const amount = Number(data.total) || 0;
     const payee = company?.accountHolder || company?.name || company?.companyName || "Payee";
     upiLink =

@@ -23,6 +23,7 @@ export default function SearchSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [typed, setTyped] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -33,6 +34,7 @@ export default function SearchSelect({
       if (!wrapRef.current?.contains(e.target as Node)) {
         setOpen(false);
         setQuery("");
+        setTyped(false);
       }
     }
     document.addEventListener("mousedown", onDocDown);
@@ -49,8 +51,8 @@ export default function SearchSelect({
     );
   }, [options, query]);
 
-  // Keep the selected name visible even while the dropdown is open.
-  const display = open && query !== "" ? query : selected?.label ?? "";
+  // Show the typed query (even when empty) once the user starts editing, otherwise the selected label.
+  const display = open && typed ? query : selected?.label ?? "";
 
   return (
     <div ref={wrapRef} className={`relative ${className}`}>
@@ -60,11 +62,13 @@ export default function SearchSelect({
         placeholder={selected ? selected.label : placeholder}
         onChange={(e) => {
           setQuery(e.target.value);
+          setTyped(true);
           setOpen(true);
         }}
         onFocus={() => {
           setOpen(true);
           setQuery("");
+          setTyped(false);
           // Select the current value so typing replaces it
           requestAnimationFrame(() => inputRef.current?.select());
         }}
@@ -83,6 +87,7 @@ export default function SearchSelect({
                 onChange(o.value);
                 setOpen(false);
                 setQuery("");
+                setTyped(false);
                 inputRef.current?.blur();
               }}
               className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition hover:bg-white/10 ${

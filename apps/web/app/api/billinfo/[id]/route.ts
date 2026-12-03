@@ -13,6 +13,7 @@ const schema = z.object({
   accountHolder: z.string().optional().nullable(),
   bankAccount: z.string().optional().nullable(),
   ifsc: z.string().optional().nullable(),
+  signature: z.string().optional().nullable(),
 });
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
