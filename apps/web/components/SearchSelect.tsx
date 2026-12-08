@@ -16,6 +16,7 @@ export default function SearchSelect({
   placeholder = "Search...",
   className = "",
   onCreate,
+  disabled = false,
 }: {
   options: Option[];
   value: string;
@@ -24,6 +25,8 @@ export default function SearchSelect({
   className?: string;
   /** Optional handler to create a new option from the typed query. */
   onCreate?: (query: string) => Promise<Option | null>;
+  /** Disable the control entirely. */
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -90,6 +93,7 @@ export default function SearchSelect({
       <input
         ref={inputRef}
         value={display}
+        disabled={disabled}
         placeholder={selected ? selected.label : placeholder}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -110,15 +114,16 @@ export default function SearchSelect({
           }
         }}
         onFocus={() => {
+          if (disabled) return;
           setOpen(true);
           setQuery("");
           setTyped(false);
           // Select the current value so typing replaces it
           requestAnimationFrame(() => inputRef.current?.select());
         }}
-        className="w-full rounded-lg border border-white/15 bg-[#12151c] px-3 py-2 text-sm text-white placeholder:text-gray-500 outline-none transition focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/40"
+        className="w-full rounded-lg border border-white/15 bg-[#12151c] px-3 py-2 text-sm text-white placeholder:text-gray-500 outline-none transition focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/40 disabled:cursor-not-allowed disabled:opacity-50"
       />
-      {open && (
+      {open && !disabled && (
         <div className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-white/10 bg-[#12151c] p-1 shadow-xl">
           {filtered.length === 0 && !canCreate && (
             <p className="px-3 py-2 text-sm text-gray-500">No results</p>

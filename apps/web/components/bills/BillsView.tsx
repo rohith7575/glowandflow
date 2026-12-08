@@ -57,11 +57,13 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
   const [parties, setParties] = useState<Party[]>([]);
   const [services, setServices] = useState<CatalogItem[]>([]);
   const [products, setProducts] = useState<CatalogItem[]>([]);
+  const [types, setTypes] = useState<{ id: string; name: string }[]>([]);
   const [billInfos, setBillInfos] = useState<BillInfo[]>([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Bill | null>(null);
   const [partyId, setPartyId] = useState("");
   const [billInfoId, setBillInfoId] = useState("");
+  const [filterTypeId, setFilterTypeId] = useState("");
   const [items, setItems] = useState<LineItem[]>([]);
   const [editingItem, setEditingItem] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState({ name: "", rate: "", qty: "", unit: "" });
@@ -116,20 +118,31 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
     return true;
   });
 
+  const visibleProducts = filterTypeId
+    ? products.filter((p) => p.type?.id === filterTypeId)
+    : products;
+  const visibleServices = filterTypeId
+    ? services.filter((s) => s.type?.id === filterTypeId)
+    : services;
+
   async function load() {
-    const [br, pr, sr, dr, bir] = await Promise.all([
+    const [br, pr, sr, dr, bir, tr] = await Promise.all([
       fetch(`/api/bills?kind=${kind}`),
       fetch("/api/parties"),
       fetch("/api/services"),
       fetch("/api/products"),
       fetch("/api/billinfo"),
+      fetch("/api/types"),
     ]);
-    const [bj, pj, sj, dj, bij] = await Promise.all([br.json(), pr.json(), sr.json(), dr.json(), bir.json()]);
+    const [bj, pj, sj, dj, bij, tj] = await Promise.all([
+      br.json(), pr.json(), sr.json(), dr.json(), bir.json(), tr.json(),
+    ]);
     setBills(bj.data ?? []);
     setParties(pj.data ?? []);
     setServices(sj.data ?? []);
     setProducts(dj.data ?? []);
     setBillInfos(bij.data ?? []);
+    setTypes(tj.data ?? []);
   }
   useEffect(() => { load(); }, []);
 
@@ -147,6 +160,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
     setBillInfoId(billInfos[0]?.id ?? "");
     setItems([]);
     setEditingItem(null);
+    setFilterTypeId("");
     resetItemForm();
     setShowBank(true);
     setShowUpiQr(true);
@@ -162,6 +176,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
     setBillInfoId(bi?.id ?? billInfos[0]?.id ?? "");
     setItems(b.data.items ?? []);
     setEditingItem(null);
+    setFilterTypeId("");
     resetItemForm();
     setShowBank(b.data.options?.bank !== false);
     setShowUpiQr(b.data.options?.upiQr !== false);
@@ -169,15 +184,23 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
     setOpen(true);
   }
 
+  function changeTypeFilter(id: string) {
+    setFilterTypeId(id);
+    const nextProducts = id ? products.filter((p) => p.type?.id === id) : products;
+    const nextServices = id ? services.filter((s) => s.type?.id === id) : services;
+    setPickProduct(nextProducts[0]?.id ?? "");
+    setPickService(nextServices[0]?.id ?? "");
+  }
+
   function addServiceItem() {
-    const s = services.find((x) => x.id === pickService);
+    const s = visibleServices.find((x) => x.id === pickService);
     if (!s) return;
     const q = Number(serviceQty) || 1;
     setItems([...items, { serviceId: s.id, kind: "service", name: s.name, rate: s.rate, qty: q, unit: s.unit || "piece" }]);
   }
 
   function addProductItem() {
-    const p = products.find((x) => x.id === pickProduct);
+    const p = visibleProducts.find((x) => x.id === pickProduct);
     if (!p) return;
     const q = Number(productQty) || 1;
     setItems([...items, { productId: p.id, kind: "product", name: p.name, rate: p.rate, qty: q, unit: p.unit || "piece" }]);
@@ -421,11 +444,30 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
           )}
 
           <div className="rounded-lg border border-white/10 p-3">
+            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-gray-400">Filter by type</p>
+            <SearchSelect
+              className="w-full"
+              options={[
+                { value: "", label: "All types" },
+                ...types.map((t) => ({ value: t.id, label: t.name })),
+              ]}
+              value={filterTypeId}
+              onChange={changeTypeFilter}
+              placeholder="All types"
+            />
+            {filterTypeId && (
+              <p className="mt-2 text-[11px] text-gray-500">
+                Showing {visibleProducts.length} product(s) and {visibleServices.length} service(s) for this type.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-lg border border-white/10 p-3">
             <p className="mb-2 text-xs font-medium uppercase tracking-wider text-gray-400">Add product item</p>
             <div className="flex gap-2">
               <SearchSelect
                 className="min-w-0 flex-1"
-                options={products.map((p) => ({
+                options={visibleProducts.map((p) => ({
                   value: p.id,
                   label: p.name,
                   tag: p.type?.name ?? undefined,
@@ -434,6 +476,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
                 value={pickProduct}
                 onChange={setPickProduct}
                 placeholder="Search product..."
+                disabled={visibleProducts.length === 0}
               />
               <input
                 type="number"
@@ -445,7 +488,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
               <button
                 type="button"
                 onClick={addProductItem}
-                disabled={products.length === 0}
+                disabled={visibleProducts.length === 0}
                 className="shrink-0 rounded-lg bg-white px-3 text-sm font-medium text-black transition hover:bg-amber-400 disabled:opacity-40"
               >
                 Add
@@ -458,7 +501,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
             <div className="flex gap-2">
               <SearchSelect
                 className="min-w-0 flex-1"
-                options={services.map((s) => ({
+                options={visibleServices.map((s) => ({
                   value: s.id,
                   label: s.name,
                   tag: s.type?.name ?? undefined,
@@ -467,6 +510,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
                 value={pickService}
                 onChange={setPickService}
                 placeholder="Search service..."
+                disabled={visibleServices.length === 0}
               />
               <input
                 type="number"
@@ -478,7 +522,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
               <button
                 type="button"
                 onClick={addServiceItem}
-                disabled={services.length === 0}
+                disabled={visibleServices.length === 0}
                 className="shrink-0 rounded-lg bg-white px-3 text-sm font-medium text-black transition hover:bg-amber-400 disabled:opacity-40"
               >
                 Add
