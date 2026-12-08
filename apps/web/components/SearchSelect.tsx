@@ -6,6 +6,7 @@ export type Option = {
   value: string;
   label: string;
   sublabel?: string;
+  tag?: string;
 };
 
 export default function SearchSelect({
@@ -14,16 +15,20 @@ export default function SearchSelect({
   onChange,
   placeholder = "Search...",
   className = "",
+  onCreate,
 }: {
   options: Option[];
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
   className?: string;
+  /** Optional handler to create a new option from the typed query. */
+  onCreate?: (query: string) => Promise<Option | null>;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [typed, setTyped] = useState(false);
+  const [creating, setCreating] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -47,9 +52,35 @@ export default function SearchSelect({
     return options.filter(
       (o) =>
         o.label.toLowerCase().includes(q) ||
+        (o.tag?.toLowerCase().includes(q) ?? false) ||
         (o.sublabel?.toLowerCase().includes(q) ?? false)
     );
   }, [options, query]);
+
+  const trimmed = query.trim();
+  const canCreate =
+    Boolean(onCreate) &&
+    trimmed.length > 0 &&
+    !options.some((o) => o.label.trim().toLowerCase() === trimmed.toLowerCase());
+
+  function choose(o: Option) {
+    onChange(o.value);
+    setOpen(false);
+    setQuery("");
+    setTyped(false);
+    inputRef.current?.blur();
+  }
+
+  async function create() {
+    if (!onCreate || creating || !trimmed) return;
+    setCreating(true);
+    try {
+      const opt = await onCreate(trimmed);
+      if (opt) choose(opt);
+    } finally {
+      setCreating(false);
+    }
+  }
 
   // Show the typed query (even when empty) once the user starts editing, otherwise the selected label.
   const display = open && typed ? query : selected?.label ?? "";
@@ -65,6 +96,19 @@ export default function SearchSelect({
           setTyped(true);
           setOpen(true);
         }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setOpen(false);
+            setQuery("");
+            setTyped(false);
+            return;
+          }
+          if (e.key === "Enter" && open) {
+            e.preventDefault();
+            if (canCreate) create();
+            else if (filtered.length > 0) choose(filtered[0]);
+          }
+        }}
         onFocus={() => {
           setOpen(true);
           setQuery("");
@@ -76,28 +120,39 @@ export default function SearchSelect({
       />
       {open && (
         <div className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-white/10 bg-[#12151c] p-1 shadow-xl">
-          {filtered.length === 0 && (
+          {filtered.length === 0 && !canCreate && (
             <p className="px-3 py-2 text-sm text-gray-500">No results</p>
           )}
           {filtered.map((o) => (
             <button
               type="button"
               key={o.value}
-              onClick={() => {
-                onChange(o.value);
-                setOpen(false);
-                setQuery("");
-                setTyped(false);
-                inputRef.current?.blur();
-              }}
+              onClick={() => choose(o)}
               className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm transition hover:bg-white/10 ${
                 o.value === value ? "bg-white/5 text-amber-300" : "text-gray-200"
               }`}
             >
-              <span className="truncate">{o.label}</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="truncate">{o.label}</span>
+                {o.tag && (
+                  <span className="shrink-0 rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-300">
+                    {o.tag}
+                  </span>
+                )}
+              </span>
               {o.sublabel && <span className="shrink-0 text-xs text-gray-500">{o.sublabel}</span>}
             </button>
           ))}
+          {canCreate && (
+            <button
+              type="button"
+              onClick={create}
+              disabled={creating}
+              className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-amber-300 transition hover:bg-white/10 disabled:opacity-50"
+            >
+              <span className="font-medium">{creating ? "Creating..." : `+ Create "${trimmed}"`}</span>
+            </button>
+          )}
         </div>
       )}
     </div>

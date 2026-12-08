@@ -48,22 +48,39 @@ model BillInfo {
   updatedAt     DateTime @updatedAt
 }
 
+model ItemType {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  products  Product[]
+  services  Service[]
+}
+
 model Product {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   name      String
+  typeId    String?
+  type      ItemType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
   rate      Float
-  unit      String   @default("piece")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  unit      String    @default("piece")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([typeId])
 }
 
 model Service {
-  id        String   @id @default(cuid())
+  id        String    @id @default(cuid())
   name      String
+  typeId    String?
+  type      ItemType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
   rate      Float
-  unit      String   @default("piece")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  unit      String    @default("piece")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([typeId])
 }
 
 model Party {

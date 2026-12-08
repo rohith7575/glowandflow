@@ -5,7 +5,13 @@ import Modal from "../Modal";
 import SearchSelect from "../SearchSelect";
 
 type Party = { id: string; name: string; phone: string | null };
-type CatalogItem = { id: string; name: string; rate: number; unit: string };
+type CatalogItem = {
+  id: string;
+  name: string;
+  type: { id: string; name: string } | null;
+  rate: number;
+  unit: string;
+};
 type BillInfo = {
   id: string;
   name: string;
@@ -57,6 +63,8 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
   const [partyId, setPartyId] = useState("");
   const [billInfoId, setBillInfoId] = useState("");
   const [items, setItems] = useState<LineItem[]>([]);
+  const [editingItem, setEditingItem] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState({ name: "", rate: "", qty: "", unit: "" });
   const [pickService, setPickService] = useState("");
   const [serviceQty, setServiceQty] = useState("1");
   const [pickProduct, setPickProduct] = useState("");
@@ -138,6 +146,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
     setPartyId(parties[0]?.id ?? "");
     setBillInfoId(billInfos[0]?.id ?? "");
     setItems([]);
+    setEditingItem(null);
     resetItemForm();
     setShowBank(true);
     setShowUpiQr(true);
@@ -152,6 +161,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
     const bi = billInfos.find((x) => x.id === b.data.billInfo?.id);
     setBillInfoId(bi?.id ?? billInfos[0]?.id ?? "");
     setItems(b.data.items ?? []);
+    setEditingItem(null);
     resetItemForm();
     setShowBank(b.data.options?.bank !== false);
     setShowUpiQr(b.data.options?.upiQr !== false);
@@ -175,6 +185,52 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
 
   function removeItem(idx: number) {
     setItems(items.filter((_, i) => i !== idx));
+    setEditingItem((cur) => (cur === null ? null : cur === idx ? null : cur > idx ? cur - 1 : cur));
+  }
+
+  function startItemEdit(idx: number) {
+    const it = items[idx];
+    setEditingItem(idx);
+    setEditDraft({
+      name: it.name,
+      rate: String(it.rate),
+      qty: it.qty === null || it.qty === undefined ? "" : String(it.qty),
+      unit: it.unit || "piece",
+    });
+    setError(null);
+  }
+
+  function cancelItemEdit() {
+    setEditingItem(null);
+    setError(null);
+  }
+
+  function saveItemEdit() {
+    if (editingItem === null) return;
+    const name = editDraft.name.trim();
+    const rate = Number(editDraft.rate);
+    if (!name) { setError("Enter a name for the item."); return; }
+    if (!Number.isFinite(rate) || rate < 0) { setError("Enter a valid rate for the item."); return; }
+    const qtyRaw = editDraft.qty.trim();
+    const qty = qtyRaw === "" ? null : Number(qtyRaw);
+    if (qty !== null && (!Number.isFinite(qty) || qty < 0)) { setError("Enter a valid quantity."); return; }
+    setItems(
+      items.map((it, i) =>
+        i === editingItem ? { ...it, name, rate, qty, unit: editDraft.unit.trim() || "piece" } : it
+      )
+    );
+    setEditingItem(null);
+    setError(null);
+  }
+
+  function onItemEditKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveItemEdit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancelItemEdit();
+    }
   }
 
   function addCustomItem() {
@@ -340,7 +396,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
         </table>
       </div>
 
-      <Modal open={open} onClose={() => setOpen(false)} title={editing ? `Edit ${docLabel}` : `New ${docLabel}`}>
+      <Modal open={open} onClose={() => { setOpen(false); setEditingItem(null); }} title={editing ? `Edit ${docLabel}` : `New ${docLabel}`}>
         <form onSubmit={submit} className="space-y-4">
           <div className="block">
             <span className="mb-1 block text-xs font-medium text-gray-400">Party</span>
@@ -372,6 +428,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
                 options={products.map((p) => ({
                   value: p.id,
                   label: p.name,
+                  tag: p.type?.name ?? undefined,
                   sublabel: `${p.rate} / ${p.unit || "piece"}`,
                 }))}
                 value={pickProduct}
@@ -404,6 +461,7 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
                 options={services.map((s) => ({
                   value: s.id,
                   label: s.name,
+                  tag: s.type?.name ?? undefined,
                   sublabel: `${s.rate} / ${s.unit || "piece"}`,
                 }))}
                 value={pickService}
@@ -501,40 +559,119 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
           )}
 
           {items.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-white/10">
-              <table className="w-full text-sm">
+            <div className="table-scroll overflow-x-auto rounded-lg border border-white/10">
+              <table className="w-full min-w-[36rem] text-sm">
                 <thead className="bg-white/5 text-xs uppercase text-gray-400">
                   <tr>
-                    <th className="px-3 py-2 text-left">Item</th>
-                    <th className="px-3 py-2 text-right">Rate</th>
-                    <th className="px-3 py-2 text-right">Qty</th>
-                    <th className="px-3 py-2 text-left">Unit</th>
-                    <th className="px-3 py-2 text-right">Amount</th>
-                    <th className="px-3 py-2"></th>
+                    <th className="whitespace-nowrap px-3 py-2 text-left">Item</th>
+                    <th className="whitespace-nowrap px-3 py-2 text-right">Rate</th>
+                    <th className="whitespace-nowrap px-3 py-2 text-right">Qty</th>
+                    <th className="whitespace-nowrap px-3 py-2 text-left">Unit</th>
+                    <th className="whitespace-nowrap px-3 py-2 text-right">Amount</th>
+                    <th className="sticky right-0 z-10 whitespace-nowrap bg-[#1e2127] px-3 py-2 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.9)]"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
                   {items.map((it, idx) => (
                     <tr key={idx}>
-                      <td className="px-3 py-2">
-                        <span>{it.name}</span>
-                        <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-gray-400">
-                          {it.kind === "product" ? "Product" : "Service"}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 text-right">{it.rate}</td>
-                      <td className="px-3 py-2 text-right">{it.qty ?? "—"}</td>
-                      <td className="px-3 py-2 capitalize text-gray-400">{it.unit || "piece"}</td>
-                      <td className="px-3 py-2 text-right">{amountOf(it)}</td>
-                      <td className="px-3 py-2 text-right">
-                        <button type="button" onClick={() => removeItem(idx)} className="text-red-600">✕</button>
-                      </td>
+                      {editingItem === idx ? (
+                        <>
+                          <td className="px-2 py-2">
+                            <input
+                              value={editDraft.name}
+                              onChange={(e) => setEditDraft({ ...editDraft, name: e.target.value })}
+                              onKeyDown={onItemEditKeyDown}
+                              className={`${cellInputCls} min-w-[7rem]`}
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={editDraft.rate}
+                              onChange={(e) => setEditDraft({ ...editDraft, rate: e.target.value })}
+                              onKeyDown={onItemEditKeyDown}
+                              className={`${cellInputCls} min-w-[4rem] text-right`}
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <input
+                              type="number"
+                              min="0"
+                              step="any"
+                              value={editDraft.qty}
+                              onChange={(e) => setEditDraft({ ...editDraft, qty: e.target.value })}
+                              onKeyDown={onItemEditKeyDown}
+                              placeholder="—"
+                              className={`${cellInputCls} min-w-[3.5rem] text-right`}
+                            />
+                          </td>
+                          <td className="px-2 py-2">
+                            <input
+                              value={editDraft.unit}
+                              onChange={(e) => setEditDraft({ ...editDraft, unit: e.target.value })}
+                              onKeyDown={onItemEditKeyDown}
+                              className={`${cellInputCls} min-w-[4.5rem]`}
+                            />
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {(Number(editDraft.rate) || 0) *
+                              (editDraft.qty.trim() === "" ? 1 : Number(editDraft.qty) || 0)}
+                          </td>
+                          <td className="sticky right-0 bg-[#12151c] px-2 py-2 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.9)]">
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={saveItemEdit}
+                                className="rounded bg-amber-400 px-2 py-1 text-xs font-semibold text-black transition hover:bg-amber-300"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={cancelItemEdit}
+                                className="rounded border border-white/10 px-2 py-1 text-xs text-gray-300 transition hover:bg-white/10"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="px-3 py-2">
+                            <span>{it.name}</span>
+                            <span className="ml-2 rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase text-gray-400">
+                              {it.kind === "product" ? "Product" : "Service"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right">{it.rate}</td>
+                          <td className="px-3 py-2 text-right">{it.qty ?? "—"}</td>
+                          <td className="px-3 py-2 capitalize text-gray-400">{it.unit || "piece"}</td>
+                          <td className="px-3 py-2 text-right">{amountOf(it)}</td>
+                          <td className="sticky right-0 bg-[#12151c] px-3 py-2 text-right shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.9)]">
+                            <div className="flex justify-end gap-3">
+                              <button
+                                type="button"
+                                onClick={() => startItemEdit(idx)}
+                                className="text-sm text-gray-400 transition hover:text-white"
+                              >
+                                Edit
+                              </button>
+                              <button type="button" onClick={() => removeItem(idx)} className="text-red-600">
+                                ✕
+                              </button>
+                            </div>
+                          </td>
+                        </>
+                      )}
                     </tr>
                   ))}
                   <tr className="font-medium">
                     <td className="px-3 py-2" colSpan={4}>Total</td>
                     <td className="px-3 py-2 text-right">{total}</td>
-                    <td />
+                    <td className="sticky right-0 bg-[#12151c] shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.9)]" />
                   </tr>
                 </tbody>
               </table>
@@ -635,3 +772,6 @@ export default function BillsView({ kind }: { kind: "bill" | "quotation" }) {
 
 const inputCls =
   "w-full rounded-lg border border-white/15 bg-[#12151c] px-3 py-2 text-sm text-white outline-none transition focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/40";
+
+const cellInputCls =
+  "w-full rounded-md border border-white/15 bg-[#0a0c10] px-2 py-1 text-sm text-white placeholder:text-gray-500 outline-none transition focus:border-amber-400/60 focus:ring-1 focus:ring-amber-400/40";

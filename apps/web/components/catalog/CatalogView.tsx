@@ -2,9 +2,18 @@
 
 import { useEffect, useState } from "react";
 import Modal from "../Modal";
+import SearchSelect from "../SearchSelect";
 import { UNITS } from "../../lib/units";
 
-type Item = { id: string; name: string; rate: number; unit: string };
+type TypeOption = { id: string; name: string };
+type Item = {
+  id: string;
+  name: string;
+  typeId: string | null;
+  type: TypeOption | null;
+  rate: number;
+  unit: string;
+};
 
 export default function CatalogView({ kind }: { kind: "service" | "product" }) {
   const label = kind === "service" ? "Service" : "Product";
@@ -12,15 +21,17 @@ export default function CatalogView({ kind }: { kind: "service" | "product" }) {
   const endpoint = kind === "service" ? "/api/services" : "/api/products";
 
   const [items, setItems] = useState<Item[]>([]);
+  const [types, setTypes] = useState<TypeOption[]>([]);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Item | null>(null);
-  const [form, setForm] = useState({ name: "", rate: "", unit: "piece" });
+  const [form, setForm] = useState({ name: "", typeId: "", rate: "", unit: "piece" });
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
-    const res = await fetch(endpoint);
-    const json = await res.json();
+    const [res, tr] = await Promise.all([fetch(endpoint), fetch("/api/types")]);
+    const [json, tj] = await Promise.all([res.json(), tr.json()]);
     setItems(json.data ?? []);
+    setTypes(tj.data ?? []);
   }
 
   useEffect(() => {
@@ -29,22 +40,42 @@ export default function CatalogView({ kind }: { kind: "service" | "product" }) {
 
   function startCreate() {
     setEditing(null);
-    setForm({ name: "", rate: "", unit: "piece" });
+    setForm({ name: "", typeId: "", rate: "", unit: "piece" });
     setError(null);
     setOpen(true);
   }
 
   function startEdit(s: Item) {
     setEditing(s);
-    setForm({ name: s.name, rate: String(s.rate), unit: s.unit || "piece" });
+    setForm({ name: s.name, typeId: s.typeId ?? "", rate: String(s.rate), unit: s.unit || "piece" });
     setError(null);
     setOpen(true);
+  }
+
+  async function createType(name: string) {
+    const res = await fetch("/api/types", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setError(json.error || "Failed to create type");
+      return null;
+    }
+    const t: TypeOption = json.data;
+    setTypes((prev) =>
+      prev.some((x) => x.id === t.id)
+        ? prev
+        : [...prev, t].sort((a, b) => a.name.localeCompare(b.name))
+    );
+    return { value: t.id, label: t.name };
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const payload = { name: form.name, rate: Number(form.rate), unit: form.unit };
+    const payload = { name: form.name, typeId: form.typeId || null, rate: Number(form.rate), unit: form.unit };
     const url = editing ? `${endpoint}/${editing.id}` : endpoint;
     const method = editing ? "PUT" : "POST";
     const res = await fetch(url, {
@@ -87,6 +118,7 @@ export default function CatalogView({ kind }: { kind: "service" | "product" }) {
           <thead className="bg-white/5 text-left text-xs font-medium uppercase tracking-wider text-gray-400">
             <tr>
               <th className="px-6 py-3">Name</th>
+              <th className="px-6 py-3">Type</th>
               <th className="px-6 py-3">Rate</th>
               <th className="px-6 py-3">Unit</th>
               <th className="px-6 py-3 text-right">Actions</th>
@@ -95,7 +127,7 @@ export default function CatalogView({ kind }: { kind: "service" | "product" }) {
           <tbody className="divide-y divide-gray-100">
             {items.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-6 py-10 text-center text-gray-400">
+                <td colSpan={5} className="px-6 py-10 text-center text-gray-400">
                   No {plural.toLowerCase()} yet.
                 </td>
               </tr>
@@ -103,6 +135,7 @@ export default function CatalogView({ kind }: { kind: "service" | "product" }) {
             {items.map((s) => (
               <tr key={s.id} className="transition hover:bg-white/5">
                 <td className="px-6 py-4 font-medium text-white">{s.name}</td>
+                <td className="px-6 py-4 text-gray-400">{s.type?.name || "—"}</td>
                 <td className="px-6 py-4 text-gray-400">{s.rate}</td>
                 <td className="px-6 py-4 capitalize text-gray-400">{s.unit || "piece"}</td>
                 <td className="px-6 py-4 text-right">
@@ -128,6 +161,19 @@ export default function CatalogView({ kind }: { kind: "service" | "product" }) {
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               className={inputCls}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-gray-400">Type</span>
+            <SearchSelect
+              options={[
+                { value: "", label: "No type" },
+                ...types.map((t) => ({ value: t.id, label: t.name })),
+              ]}
+              value={form.typeId}
+              onChange={(typeId) => setForm({ ...form, typeId })}
+              placeholder="Search or add type..."
+              onCreate={createType}
             />
           </label>
           <label className="block">
