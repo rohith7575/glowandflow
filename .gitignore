@@ -2,7 +2,7 @@ node_modules
 .pnpm-store
 .turbo
 .next
-next-env.d.ts
+apps/web/next-env.d.ts
 dist
 build
 .env
